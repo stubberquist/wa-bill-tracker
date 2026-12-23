@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Washington prefiled bills</title>
+<meta name="claude:search" content="A searchable list of the bills prefiled for Washington State's 2027 legislative session. People search titles, filter by chamber, party, topic or filing day, star bills to follow, and open each bill's official page. Evergreen header with a bar chart of bills filed per day; a legislation or bill tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..112,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1512);--ink:light-dark(#13211b,#e9f1ec);--mute:light-dark(#53635b,#a3b4ab);--line:light-dark(#d5ddd8,#2a3a33);--field:#0d4a35;--sun:#f6c945;--link:light-dark(#0d5a40,#7fd6b0);--d:light-dark(#1d4f9c,#9cc2ff);--r:light-dark(#b3261e,#ffa79f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1100px;margin:auto;padding-inline:max(16px,3vw)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--field);color:#fff;padding-block:28px 0}
+h1{font-size:clamp(32px,6vw,50px);line-height:1.05;font-weight:800;font-stretch:112%;margin:0 0 8px}
+header p{margin:0 0 20px;max-width:60ch;color:#d8e8df}
+#days{display:flex;align-items:flex-end;gap:4px;height:210px}
+#days button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;background:none;border:0;padding:0;color:#fff;cursor:pointer;text-align:center;font-size:14px}
+#days i{display:block;background:#7fbf9f;margin-top:2px}
+#days button:hover i{background:#a9dcc2}
+#days [aria-pressed=true] i{background:var(--sun)}
+#days span{padding:6px 0 10px;font-size:13px}
+</style>
+<header><div class="w"><h1>Washington prefiled bills</h1>
+<p id="sum">Bills filed ahead of the 2027 session, which opens January 11. Tap a day to see what was filed.</p>
+<div id="days" role="group" aria-label="Bills filed per day"></div></div></header>
+<style>
+#bar{padding-block:18px 6px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#q{grid-column:1/-1}
+#bar input,#bar select{width:100%;height:46px;padding:0 12px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg)}
+#bar label{font-size:14px;color:var(--mute)}
+#st{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;min-height:44px}
+#st b{font-weight:700}#st button{background:none;border:0;color:var(--link);text-decoration:underline;min-height:44px;cursor:pointer;padding:0}
+ul{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+li{display:grid;grid-template-columns:108px minmax(0,1fr) 44px;gap:4px 14px;padding:14px 0;border-bottom:1px solid var(--line)}
+li>a{font-weight:700;font-size:18px;color:var(--link)}
+li h2{font-size:17px;line-height:1.3;margin:0 0 2px;font-weight:700}
+li p{margin:0 0 4px;max-width:72ch}
+li small{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:0 14px}
+li small a{color:var(--link)}
+.D{color:var(--d);font-weight:650}.R{color:var(--r);font-weight:650}
+.star{width:44px;height:44px;background:none;border:0;cursor:pointer;padding:10px;margin-top:-8px}
+.star svg{width:24px;fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linejoin:round}
+.star[aria-pressed=true] svg{fill:var(--sun);stroke:light-dark(#8a6a00,#f6c945)}
+#more{display:block;margin:20px auto;min-height:46px;padding:0 22px;background:var(--field);color:#fff;border:0;border-radius:6px;font-weight:650;cursor:pointer}
+footer{padding-block:20px 48px;color:var(--mute);font-size:14px}footer a{color:var(--link)}
+@media(max-width:620px){#bar{grid-template-columns:repeat(2,minmax(0,1fr))}li{grid-template-columns:minmax(0,1fr) 44px}li>a{grid-area:1/1}.star{grid-area:1/2}li div{grid-column:1/-1}#days{height:170px;gap:3px}}
+</style>
+<main class="w"><div id="bar">
+<input id="q" type="search" placeholder="Search titles, sponsors or numbers" aria-label="Search bills">
+<label>Chamber<select id="ch"><option value="">Both</option><option value="H">House</option><option value="S">Senate</option></select></label>
+<label>Sponsor's party<select id="pa"><option value="">Any</option><option value="D">Democrat</option><option value="R">Republican</option></select></label>
+<label>Topic<select id="to"><option value="">All topics</option></select></label>
+<label>Order<select id="so"><option value="new">Newest first</option><option value="num">Bill number</option></select></label>
+</div>
+<div id="st"><span aria-live="polite" id="ct"></span><button id="fav" aria-pressed="false">Show starred only</button><button id="clr">Clear filters</button></div>
+<ul id="ls"></ul><button id="more">Show more</button></main>
+<footer class="w"><p>From the <a href="https://wslwebservices.leg.wa.gov">Washington Legislature's public data service</a>. Bill data last changed <span id="upd"></span>. Topics are set from bill titles, not by the Legislature. "Same title" links bills in the two chambers whose titles match exactly. Stars are saved only in this browser. See also the official <a href="https://app.leg.wa.gov/billinfo/prefiled.aspx">prefiled bills page</a>.</p></footer>
+<script src="bills.js"></script>
+<script>{
+const T={E:'Schools and colleges',H:'Health care',J:'Crime, courts and safety',G:'Guns',T:'Taxes and budget',L:'Work and pensions',V:'Environment and energy',O:'Housing and land use',K:'Children and families',C:'Business and consumers',N:'Government and elections',R:'Transportation',I:'AI, data and privacy',X:'Animals'};
+const $=i=>document.getElementById(i),B=window.BILLS,esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const stars=new Set(get('wa-stars')||[]),F=['q','ch','pa','to','so'];
+let day='',fav=false,lim=50;
+const num=b=>+b.id.split(' ')[1],url=b=>`https://app.leg.wa.gov/billsummary/?BillNumber=${num(b)}&Year=2027&Initiative=false`;
+const by={};B.forEach(b=>(by[b.title]??=[]).push(b));
+$('to').innerHTML+=Object.entries(T).sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${k}">${v} (${B.filter(b=>b.topic===k).length})</option>`).join('');
+const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],dt=s=>MO[+s.slice(5,7)-1]+' '+ +s.slice(8);
+const cnt={};B.forEach(b=>cnt[b.filed]=(cnt[b.filed]||0)+1);const days=Object.keys(cnt).sort().slice(-13),top=Math.max(...days.map(d=>cnt[d]));
+$('sum').textContent=`${B.length} bills filed for the 2027 session, which opens January 11. Tap a day to see what was filed.`;
+$('upd').textContent=new Date(window.UPDATED).toLocaleString('en-US',{timeZone:'America/Los_Angeles',dateStyle:'long',timeStyle:'short'})+' Pacific';
+$('days').innerHTML=days.map((d,i)=>{const n=cnt[d],m=!i||days[i-1].slice(0,7)!==d.slice(0,7);return `<button data-d="${d}" aria-pressed="false" aria-label="${dt(d)}: ${n} bills">${n}<i style="height:${n/top*66}%"></i><span>${m?MO[+d.slice(5,7)-1]:'&nbsp;'}<br>${+d.slice(8)}</span></button>`}).join('');
+const save=()=>put('wa-view',{f:F.map(i=>$(i).value),day,fav});
+function draw(){
+ const w=$('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+ const r=B.filter(b=>{const h=(b.id+' '+b.id.replace(' ','')+' '+b.name+' '+b.title+' '+b.sponsor+' '+T[b.topic]).toLowerCase();
+  return w.every(x=>h.includes(x))&&(!$('ch').value||b.id[0]===$('ch').value)&&(!$('pa').value||b.party===$('pa').value)&&(!$('to').value||b.topic===$('to').value)&&(!day||b.filed===day)&&(!fav||stars.has(b.id))});
+ if($('so').value==='new')r.sort((a,b)=>b.filed.localeCompare(a.filed)||num(a)-num(b));
+ $('ct').innerHTML=`<b>${r.length}</b> ${r.length===1?'bill':'bills'}${day?', filed '+dt(day):''}`;
+ $('ls').innerHTML=r.slice(0,lim).map(b=>{const m=by[b.title].filter(x=>x.id[0]!==b.id[0]);
+  return `<li><a href="${url(b)}">${b.id}</a><div>${b.name?`<h2>${esc(b.name)}</h2>`:''}<p>${esc(b.title)}</p><small><span class="${b.party}">${b.id[0]==='H'?'Rep.':'Sen.'} ${esc(b.sponsor)} ${b.party?`(${b.party})`:''}</span><span>${T[b.topic]}</span><span>Filed ${dt(b.filed)}</span>${/^Prefiled/.test(b.status)?'':`<span>${esc(b.status)}</span>`}${m.map(x=>`<span>Same title: <a href="${url(x)}">${x.id}</a></span>`).join('')}</small></div><button class="star" data-s="${b.id}" aria-pressed="${stars.has(b.id)}" aria-label="Star ${b.id}"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.2.9-4.500 4.400 1.100 6.300L12 17.400 6.400 20.400l1.100-6.300L3 9.700l6.200-.9z"/></svg></button></li>`}).join('')||`<li><div style="grid-column:1/-1">${fav&&!stars.size?'No starred bills yet. Tap the star beside a bill to keep it here.':'No bills match. Try fewer words or clear the filters.'}</div></li>`;
+ $('more').hidden=r.length<=lim;
+ $('fav').setAttribute('aria-pressed',fav);$('fav').textContent=fav?'Show all bills':`Show starred only (${stars.size})`;
+ document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===day));save()}
+const v=get('wa-view');if(v){F.forEach((i,n)=>{if(v.f?.[n]!=null)$(i).value=v.f[n]});day=days.includes(v.day)?v.day:'';fav=!!v.fav}
+const go=()=>{lim=50;draw()};
+F.forEach(i=>$(i).addEventListener('input',go));
+$('days').onclick=e=>{const b=e.target.closest('button');if(b){day=day===b.dataset.d?'':b.dataset.d;go()}};
+$('fav').onclick=()=>{fav=!fav;go()};
+$('clr').onclick=()=>{F.forEach(i=>$(i).value=i==='so'?'new':'');day='';fav=false;go()};
+$('more').onclick=()=>{lim+=50;draw()};
+$('ls').onclick=e=>{const b=e.target.closest('.star');if(b){const s=b.dataset.s;stars.has(s)?stars.delete(s):stars.add(s);put('wa-stars',[...stars]);if(fav)draw();else{b.setAttribute('aria-pressed',stars.has(s));$('fav').textContent=`Show starred only (${stars.size})`}}};
+draw()}</script>
+</body></html>
