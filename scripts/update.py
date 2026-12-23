@@ -48,6 +48,35 @@ def call(path, **params):
         return list(ET.fromstring(r.read()))
 
 
+def stage(origin, status, line, prev=1):
+    """Furthest step reached: 1 filed, 2 committee, 3 floor, 4 second chamber,
+    5 passed both, 6 law. Never moves backward, because bills are often returned
+    to their first chamber late in the process."""
+    s, both = status.strip(), f"{status} {line}"
+    if re.match(r"C \d+ L", s) or re.search(r"effective date|^chapter \d+", line, re.I):
+        n = 6
+    elif re.search(r"governor|\bgov\b|filed sec|secretary of state|(speaker|president) signed|passed legis", both, re.I) \
+            and "referred to" not in line.lower():
+        n = 5
+    elif re.search(r"third reading, passed|passed 3rd|concur|insists|recede", both, re.I):
+        n = 4 if s[:1] == origin or re.search(r"concur|insists|recede", both, re.I) else 5
+    elif s[:1] in "HS" and s[:1] and s[:1] != origin and "refiled" not in s:
+        n = 4
+    elif re.search(r"\brules\b|reading$|amended|adopted", s, re.I):
+        n = 3
+    elif not s or "refiled" in s:
+        n = 1
+    else:
+        n = 2
+    return max(n, prev)
+
+
+def note(status, line, veto):
+    if veto:
+        return "Vetoed"
+    return "Set aside" if re.search(r"rules x", status, re.I) else ""
+
+
 def topic(text):
     return next((k for k, rx in RULES if re.search(rx, text, re.I)), "N")
 
@@ -56,6 +85,8 @@ def build(records, members, topics, old, today):
     party = {local(m, "Id"): local(m, "Party") for m in members}
     found = {}
     for r in records:
+        if local(r, "Biennium") not in ("", BIENNIUM):
+            continue
         kind = next((c.text.strip() for c in r.iter()
                      if c.tag.rsplit("}", 1)[-1] == "ShortLegislationType" and not len(c)), "")
         if kind not in KINDS:
@@ -64,16 +95,26 @@ def build(records, members, topics, old, today):
         title, short = local(r, "LongDescription"), local(r, "ShortDescription")
         if re.search(r"testing bill", title + short, re.I):
             continue
-        ver = int(local(r, "SubstituteVersion") or 0) * 10 + int(local(r, "EngrossedVersion") or 0)
+        status, line = local(r, "Status"), local(r, "HistoryLine")
+        # Each substitute has its own record; skip those that were replaced or rejected.
+        live = not re.search(r"\bsubst\b", status)
+        ver = 1000 * live + int(local(r, "SubstituteVersion") or 0) * 10 + int(local(r, "EngrossedVersion") or 0)
         if bid in found and found[bid][0] >= ver:
             continue
         dates = [local(r, "IntroducedDate")[:10], local(r, "ActionDate")[:10]]
+        was = old.get(bid, {})
+        n = stage(bid[0], status, line, was.get("stage", 1))
+        moves = list(was.get("moves", []))
+        acted = dates[1] if dates[1] > "2000" else today
+        if line and (not moves or moves[-1][1] != line):
+            moves.append([acted, line])
         filed = old.get(bid, {}).get("filed") or next((d for d in dates if d > "2000"), today)
         found[bid] = (ver, {
             "id": bid, "name": short, "title": title, "filed": filed,
             "sponsor": local(r, "Sponsor").strip("()"),
             "party": party.get(local(r, "PrimeSponsorID"), ""),
-            "status": local(r, "HistoryLine"),
+            "stage": n, "note": note(status, line, local(r, "Veto") == "true"),
+            "moved": moves[-1][0] if moves else filed, "moves": moves,
             "topic": topics.get(bid) or topic(title + " " + short)})
     return sorted((b for _, b in found.values()),
                   key=lambda b: (b["id"].split()[0], int(b["id"].split()[1])))
