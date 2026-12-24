@@ -53,7 +53,7 @@ li small a{color:var(--link)}
 .star{width:44px;height:44px;background:none;border:0;cursor:pointer;padding:10px;margin-top:-8px}
 .star svg{width:24px;fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linejoin:round}
 .star[aria-pressed=true] svg{fill:var(--sun);stroke:light-dark(#8a6a00,#f6c945)}
-#more{display:block;margin:20px auto;min-height:46px;padding:0 22px;background:var(--field);color:#fff;border:0;border-radius:6px;font-weight:650;cursor:pointer}
+li.tp{display:block;padding:26px 0 8px;border-bottom:2px solid var(--ink)}li.tp h2{font-size:22px;margin:0}li.tp span{font-weight:400;font-size:16px;color:var(--mute)}
 footer{padding-block:20px 48px;color:var(--mute);font-size:14px}footer a{color:var(--link)}
 @media(max-width:620px){#pipe{grid-template-columns:repeat(3,minmax(0,1fr))}#bar{grid-template-columns:repeat(2,minmax(0,1fr))}li{grid-template-columns:minmax(0,1fr) 44px}li>a{grid-area:1/1}.star{grid-area:1/2}li div{grid-column:1/-1}#days{height:170px;gap:3px}}
 </style>
@@ -62,10 +62,10 @@ footer{padding-block:20px 48px;color:var(--mute);font-size:14px}footer a{color:v
 <label>Chamber<select id="ch"><option value="">Both</option><option value="H">House</option><option value="S">Senate</option></select></label>
 <label>Sponsor's party<select id="pa"><option value="">Any</option><option value="D">Democrat</option><option value="R">Republican</option></select></label>
 <label>Topic<select id="to"><option value="">All topics</option></select></label>
-<label>Order<select id="so"><option value="new">Newest first</option><option value="mov">Latest action</option><option value="num">Bill number</option></select></label>
+<label>Sort by<select id="so"><option value="new">Newest first</option><option value="mov">Latest action</option><option value="num">Bill number</option><option value="top">Topic</option></select></label>
 </div>
 <div id="st"><span aria-live="polite" id="ct"></span><button id="fav" aria-pressed="false">Show starred only</button><button id="clr">Clear filters</button></div>
-<ul id="ls"></ul><button id="more">Show more</button></main>
+<ul id="ls"></ul></main>
 <footer class="w"><p>From the <a href="https://wslwebservices.leg.wa.gov">Washington Legislature's public data service</a>. Bill data last changed <span id="upd"></span>. The bar shows the furthest stage a bill has reached, worked out from the Legislature's status notes. History starts December 23, 2026 and records the status at each three-hourly check, so steps in between can be missed. Topics are set from bill titles, not by the Legislature. "Same title" links bills in the two chambers whose titles match exactly. Stars are saved only in this browser. See also the official <a href="https://app.leg.wa.gov/billinfo/prefiled.aspx">prefiled bills page</a>.</p></footer>
 <script src="bills.js"></script>
 <script>{
@@ -74,7 +74,7 @@ const $=i=>document.getElementById(i),B=window.BILLS,esc=s=>String(s).replace(/[
 const get=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const stars=new Set(get('wa-stars')||[]),F=['q','ch','pa','to','so'];
 const ST=['Filed','In committee','On the floor','Second chamber','Passed both','Became law'];
-let stg=0,day='',fav=false,lim=50;
+let stg=0,day='',fav=false,rest=0;
 const num=b=>+b.id.split(' ')[1],url=b=>`https://app.leg.wa.gov/billsummary/?BillNumber=${num(b)}&Year=2027&Initiative=false`;
 const by={};B.forEach(b=>(by[b.title]??=[]).push(b));
 $('to').innerHTML+=Object.entries(T).sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${k}">${v} (${B.filter(b=>b.topic===k).length})</option>`).join('');
@@ -91,20 +91,21 @@ function draw(){
   return w.every(x=>h.includes(x))&&(!$('ch').value||b.id[0]===$('ch').value)&&(!$('pa').value||b.party===$('pa').value)&&(!$('to').value||b.topic===$('to').value)&&(!day||b.filed===day)&&(!stg||b.stage===stg)&&(!fav||stars.has(b.id))});
  if($('so').value==='mov')r.sort((a,b)=>b.moved.localeCompare(a.moved)||b.stage-a.stage||num(a)-num(b));
  if($('so').value==='new')r.sort((a,b)=>b.filed.localeCompare(a.filed)||num(a)-num(b));
+ const top=$('so').value==='top',n={};if(top){r.forEach(b=>n[b.topic]=(n[b.topic]||0)+1);r.sort((a,b)=>T[a.topic].localeCompare(T[b.topic])||b.filed.localeCompare(a.filed)||num(a)-num(b))}
  $('ct').innerHTML=`<b>${r.length}</b> ${r.length===1?'bill':'bills'}${day?', filed '+dt(day):''}`;
- $('ls').innerHTML=r.slice(0,lim).map(b=>{const m=by[b.title].filter(x=>x.id[0]!==b.id[0]);
-  return `<li><a href="${url(b)}">${b.id}</a><div>${b.name?`<h2>${esc(b.name)}</h2>`:''}<p>${esc(b.title)}</p><small><span class="${b.party}">${b.id[0]==='H'?'Rep.':'Sen.'} ${esc(b.sponsor)} ${b.party?`(${b.party})`:''}</span><span>${T[b.topic]}</span><span>Filed ${dt(b.filed)}</span>${m.map(x=>`<span>Same title: <a href="${url(x)}">${x.id}</a></span>`).join('')}</small><div class="pr${b.note?' x':''}" role="img" aria-label="Stage ${b.stage} of 6: ${ST[b.stage-1]}">${ST.map((_,i)=>`<i class="${i<b.stage?'on':''}"></i>`).join('')}</div><p class="now"><b>${ST[b.stage-1]}${b.note?' ('+esc(b.note.toLowerCase())+')':''}</b>${b.moves.length&&b.stage+b.moves.length>2?`: ${esc(b.moves.at(-1)[1])} ${dt(b.moved)}`:''}</p>${b.moves.length>1?`<details><summary>History (${b.moves.length} steps)</summary><div class="hs">${b.moves.map(m=>`<div>${dt(m[0])}: ${esc(m[1])}</div>`).join('')}</div></details>`:''}</div><button class="star" data-s="${b.id}" aria-pressed="${stars.has(b.id)}" aria-label="Star ${b.id}"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.2.9-4.500 4.400 1.100 6.300L12 17.400 6.400 20.400l1.100-6.300L3 9.700l6.200-.9z"/></svg></button></li>`}).join('')||`<li><div style="grid-column:1/-1">${fav&&!stars.size?'No starred bills yet. Tap the star beside a bill to keep it here.':'No bills match. Try fewer words or clear the filters.'}</div></li>`;
- $('more').hidden=r.length<=lim;
+ const row=(b,i)=>{const m=by[b.title].filter(x=>x.id[0]!==b.id[0]);
+  return `${top&&b.topic!==r[i-1]?.topic?`<li class="tp"><h2>${T[b.topic]} <span>${n[b.topic]} ${n[b.topic]===1?'bill':'bills'}</span></h2></li>`:''}<li><a href="${url(b)}">${b.id}</a><div>${b.name?`<h2>${esc(b.name)}</h2>`:''}<p>${esc(b.title)}</p><small><span class="${b.party}">${b.id[0]==='H'?'Rep.':'Sen.'} ${esc(b.sponsor)} ${b.party?`(${b.party})`:''}</span><span>${T[b.topic]}</span><span>Filed ${dt(b.filed)}</span>${m.map(x=>`<span>Same title: <a href="${url(x)}">${x.id}</a></span>`).join('')}</small><div class="pr${b.note?' x':''}" role="img" aria-label="Stage ${b.stage} of 6: ${ST[b.stage-1]}">${ST.map((_,i)=>`<i class="${i<b.stage?'on':''}"></i>`).join('')}</div><p class="now"><b>${ST[b.stage-1]}${b.note?' ('+esc(b.note.toLowerCase())+')':''}</b>${b.moves.length&&b.stage+b.moves.length>2?`: ${esc(b.moves.at(-1)[1])} ${dt(b.moved)}`:''}</p>${b.moves.length>1?`<details><summary>History (${b.moves.length} steps)</summary><div class="hs">${b.moves.map(m=>`<div>${dt(m[0])}: ${esc(m[1])}</div>`).join('')}</div></details>`:''}</div><button class="star" data-s="${b.id}" aria-pressed="${stars.has(b.id)}" aria-label="Star ${b.id}"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.2.9-4.500 4.400 1.100 6.300L12 17.400 6.400 20.400l1.100-6.300L3 9.700l6.200-.9z"/></svg></button></li>`};
+ // The first 50 draw at once so typing stays quick; the rest follow straight after.
+ clearTimeout(rest);$('ls').innerHTML=r.slice(0,50).map(row).join('')||`<li><div style="grid-column:1/-1">${fav&&!stars.size?'No starred bills yet. Tap the star beside a bill to keep it here.':'No bills match. Try fewer words or clear the filters.'}</div></li>`;
+ if(r.length>50)rest=setTimeout(()=>$('ls').insertAdjacentHTML('beforeend',r.slice(50).map((b,i)=>row(b,i+50)).join('')));
  $('fav').setAttribute('aria-pressed',fav);$('fav').textContent=fav?'Show all bills':`Show starred only (${stars.size})`;
  document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===day));document.querySelectorAll('#pipe button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===stg));save()}
 const v=get('wa-view');if(v){F.forEach((i,n)=>{if(v.f?.[n]!=null)$(i).value=v.f[n]});day=days.includes(v.day)?v.day:'';fav=!!v.fav;stg=v.stg||0}
-const go=()=>{lim=50;draw()};
-F.forEach(i=>$(i).addEventListener('input',go));
-$('days').onclick=e=>{const b=e.target.closest('button');if(b){day=day===b.dataset.d?'':b.dataset.d;go()}};
-$('pipe').onclick=e=>{const b=e.target.closest('button');if(b){stg=stg===+b.dataset.n?0:+b.dataset.n;go()}};
-$('fav').onclick=()=>{fav=!fav;go()};
-$('clr').onclick=()=>{F.forEach(i=>$(i).value=i==='so'?'new':'');day='';stg=0;fav=false;go()};
-$('more').onclick=()=>{lim+=50;draw()};
+F.forEach(i=>$(i).addEventListener('input',draw));
+$('days').onclick=e=>{const b=e.target.closest('button');if(b){day=day===b.dataset.d?'':b.dataset.d;draw()}};
+$('pipe').onclick=e=>{const b=e.target.closest('button');if(b){stg=stg===+b.dataset.n?0:+b.dataset.n;draw()}};
+$('fav').onclick=()=>{fav=!fav;draw()};
+$('clr').onclick=()=>{F.forEach(i=>$(i).value=i==='so'?'new':'');day='';stg=0;fav=false;draw()};
 $('ls').onclick=e=>{const b=e.target.closest('.star');if(b){const s=b.dataset.s;stars.has(s)?stars.delete(s):stars.add(s);put('wa-stars',[...stars]);if(fav)draw();else{b.setAttribute('aria-pressed',stars.has(s));$('fav').textContent=`Show starred only (${stars.size})`}}};
 draw()}</script>
 </body></html>
