@@ -80,7 +80,7 @@ const by={};B.forEach(b=>(by[b.title]??=[]).push(b));
 $('to').innerHTML+=Object.entries(T).sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${k}">${v} (${B.filter(b=>b.topic===k).length})</option>`).join('');
 const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],dt=s=>MO[+s.slice(5,7)-1]+' '+ +s.slice(8);
 const cnt={};B.forEach(b=>cnt[b.filed]=(cnt[b.filed]||0)+1);const days=Object.keys(cnt).sort().slice(-13),top=Math.max(...days.map(d=>cnt[d]));
-$('sum').textContent=`${B.length} bills filed for the 2027 session, which opens January 11. Tap a day to see what was filed.`;
+$('sum').textContent=`${B.length} bills filed for the 2027 session, which ${new Date()<new Date('2027-01-11T00:00-08:00')?'opens':'opened'} January 11. Tap a day to see what was filed.`;
 $('upd').textContent=new Date(window.UPDATED).toLocaleString('en-US',{timeZone:'America/Los_Angeles',dateStyle:'long',timeStyle:'short'})+' Pacific';
 $('days').innerHTML=days.map((d,i)=>{const n=cnt[d],m=!i||days[i-1].slice(0,7)!==d.slice(0,7);return `<button data-d="${d}" aria-pressed="false" aria-label="${dt(d)}: ${n} bills">${n}<i style="height:${n/top*66}%"></i><span>${m?MO[+d.slice(5,7)-1]:'&nbsp;'}<br>${+d.slice(8)}</span></button>`}).join('');
 $('pipe').innerHTML=ST.map((s,i)=>`<button data-n="${i+1}" aria-pressed="false"><b>${B.filter(b=>b.stage===i+1).length}</b>${s}</button>`).join('');

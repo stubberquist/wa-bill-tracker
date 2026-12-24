@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # the latest commit, not the one that queued this run
       - run: python3 scripts/update.py
       - name: Commit new data
         run: |
@@ -24,6 +26,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Update bills"
+          git pull --rebase
           git push
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -55,10 +55,13 @@ def stage(origin, status, line, prev=1):
     s, both = status.strip(), f"{status} {line}"
     if re.match(r"C \d+ L", s) or re.search(r"effective date|^chapter \d+", line, re.I):
         n = 6
-    elif re.search(r"governor|\bgov\b|filed sec|secretary of state|(speaker|president) signed|passed legis", both, re.I) \
+    # Only "Gov vetoed" or "Ret to Gov" mean the governor. "S Loc Gov" and
+    # "S State Gov/Trib" are committees.
+    elif re.search(r"^gov\b|\bto gov\b", s, re.I) \
+            or re.search(r"governor|filed sec|secretary of state|(speaker|president) signed|passed (legis|final passage)", both, re.I) \
             and "referred to" not in line.lower():
         n = 5
-    elif re.search(r"third reading, passed|passed 3rd|concur|insists|recede", both, re.I):
+    elif re.search(r"third reading, (passed|adopted)|passed 3rd|concur|insists|recede", both, re.I):
         n = 4 if s[:1] == origin or re.search(r"concur|insists|recede", both, re.I) else 5
     elif s[:1] in "HS" and s[:1] and s[:1] != origin and "refiled" not in s:
         n = 4
@@ -75,6 +78,12 @@ def note(status, line, veto):
     if veto:
         return "Vetoed"
     return "Set aside" if re.search(r"rules x", status, re.I) else ""
+
+
+def sponsor(text):
+    """The name in brackets: (Goodman), or APP(Goodman) on a committee's substitute."""
+    m = re.search(r"\((.*)\)\s*$", text)
+    return (m[1] if m else text).strip()
 
 
 def topic(text):
@@ -111,12 +120,18 @@ def build(records, members, topics, old, today):
         filed = old.get(bid, {}).get("filed") or next((d for d in dates if d > "2000"), today)
         found[bid] = (ver, {
             "id": bid, "name": short, "title": title, "filed": filed,
-            "sponsor": local(r, "Sponsor").strip("()"),
+            "sponsor": sponsor(local(r, "Sponsor")),
             "party": party.get(local(r, "PrimeSponsorID"), ""),
             "stage": n, "note": note(status, line, local(r, "Veto") == "true"),
             "moved": moves[-1][0] if moves else filed, "moves": moves,
             "topic": topics.get(bid) or topic(title + " " + short)})
-    return sorted((b for _, b in found.values()),
+    bills = [b for _, b in found.values()]
+    # A bill with no hand-set topic takes the one set for its twin in the other chamber.
+    twins = {b["title"]: topics[b["id"]] for b in bills if b["id"] in topics}
+    for b in bills:
+        if b["id"] not in topics:
+            b["topic"] = twins.get(b["title"], b["topic"])
+    return sorted(bills,
                   key=lambda b: (b["id"].split()[0], int(b["id"].split()[1])))
 
 
@@ -133,7 +148,8 @@ def main():
     old = read_old()
     records = call("LegislationService.asmx/GetPrefiledLegislation")
     try:  # bills leave the prefiled list once the session opens
-        records += call("LegislationService.asmx/GetLegislationIntroducedSince", sinceDate=SINCE)
+        # Introduced first: on a tie build() keeps the first record, and a prefiled copy may be stale.
+        records = call("LegislationService.asmx/GetLegislationIntroducedSince", sinceDate=SINCE) + records
     except Exception as e:
         if now.date() >= datetime.date(2027, 1, 11):
             raise
