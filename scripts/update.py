@@ -13,6 +13,7 @@ BIENNIUM, SINCE = "2027-28", "2026-12-01"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "site", "bills.js")
 TOPICS = os.path.join(ROOT, "scripts", "topics.json")
+PICKS = os.path.join(ROOT, "scripts", "picks.json")
 KINDS = {"B", "JM", "JR", "CR"}  # bills, joint memorials, joint and concurrent resolutions
 
 # First match wins. Only used for bills that are not in topics.json.
@@ -90,7 +91,20 @@ def topic(text):
     return next((k for k, rx in RULES if re.search(rx, text, re.I)), "N")
 
 
-def build(records, members, topics, old, today):
+def reasons(kind, title, governor):
+    """Why a bill counts as significant by itself. Hand-picked bills are in picks.json."""
+    why = []
+    if kind == "JR":  # Washington uses joint resolutions to amend its constitution
+        why.append("Would change the state constitution")
+    if governor:
+        why.append("Requested by the governor")
+    if re.search(r"(biennium|supplemental|operating|capital|transportation)\b.*\bappropriations\b"
+                 r"|transportation appropriations for|\b(operating|capital|transportation) budget\.?$", title, re.I):
+        why.append("State budget")
+    return why
+
+
+def build(records, members, topics, picks, old, today):
     party = {local(m, "Id"): local(m, "Party") for m in members}
     found = {}
     for r in records:
@@ -124,11 +138,15 @@ def build(records, members, topics, old, today):
             "party": party.get(local(r, "PrimeSponsorID"), ""),
             "stage": n, "note": note(status, line, local(r, "Veto") == "true"),
             "moved": moves[-1][0] if moves else filed, "moves": moves,
-            "topic": topics.get(bid) or topic(title + " " + short)})
+            "topic": topics.get(bid) or topic(title + " " + short),
+            "why": reasons(kind, title, local(r, "RequestedByGovernor") == "true"),
+            "pick": picks.get(bid, "")})
     bills = [b for _, b in found.values()]
-    # A bill with no hand-set topic takes the one set for its twin in the other chamber.
+    # A bill with no hand-set topic or pick takes the one set for its twin in the other chamber.
     twins = {b["title"]: topics[b["id"]] for b in bills if b["id"] in topics}
+    picked = {b["title"]: b["pick"] for b in bills if b["pick"]}
     for b in bills:
+        b["pick"] = b["pick"] or picked.get(b["title"], "")
         if b["id"] not in topics:
             b["topic"] = twins.get(b["title"], b["topic"])
     return sorted(bills,
@@ -155,7 +173,7 @@ def main():
             raise
         print("Introduced list unavailable before session:", e)
     members = call("SponsorService.asmx/GetSponsors", biennium=BIENNIUM)
-    bills = build(records, members, json.load(open(TOPICS)),
+    bills = build(records, members, json.load(open(TOPICS)), json.load(open(PICKS)),
                   {b["id"]: b for b in old}, now.date().isoformat())
     if not bills or len(bills) < len(old) * 0.8:
         sys.exit(f"Refusing to replace {len(old)} bills with {len(bills)}")
