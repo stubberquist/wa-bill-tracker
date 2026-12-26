@@ -1,5 +1,7 @@
 # Washington bill tracker
 
+**Open the site:** https://stubberquist.github.io/wa-bill-tracker/
+
 A static site tracking bills in Washington State's 2027-28 Legislature. There is no server: a GitHub Actions job refreshes the data every three hours and publishes `site/` to GitHub Pages.
 
 - `site/index.html`: the page
