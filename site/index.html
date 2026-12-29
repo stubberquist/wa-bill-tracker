@@ -18,16 +18,18 @@ button,input,select{font:inherit;color:inherit}
 header{background:var(--field);color:#fff;padding-block:28px 0}
 h1{font-size:clamp(32px,6vw,50px);line-height:1.05;font-weight:800;font-stretch:112%;margin:0 0 8px}
 header p{margin:0 0 20px;max-width:60ch;color:#d8e8df}
-#days{display:flex;align-items:flex-end;gap:4px;height:210px}
-#days button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;background:none;border:0;padding:0;color:#fff;cursor:pointer;text-align:center;font-size:14px}
-#days i{display:block;background:#7fbf9f;margin-top:2px}
+#days{position:relative;display:flex;align-items:flex-end;gap:4px;height:210px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#7fbf9f transparent}
+#days button{flex:1 0 44px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;background:none;border:0;padding:0;color:#fff;cursor:pointer;text-align:center;font-size:14px}
+#days button:focus-visible{outline-offset:-3px}
+/* 78px is the count above a bar plus the date under it. */
+#days i{display:block;background:#7fbf9f;margin-top:2px;height:calc((100% - 78px)*var(--h));min-height:2px}
 #days button:hover i{background:#a9dcc2}
 #days [aria-pressed=true] i{background:var(--sun)}
-#days span{padding:6px 0 10px;font-size:13px}
+#days span{padding:6px 0 10px;font-size:13px}#days small{font-size:13px;color:#a9cbb9}#days .m{color:#fff;font-weight:700}
 </style>
 <header><div class="w"><h1>Washington bill tracker</h1>
 <p id="sum">Bills filed ahead of the 2027 session, which opens January 11. Tap a day to see what was filed.</p>
-<div id="days" role="group" aria-label="Bills filed per day"></div></div></header>
+<div id="days" role="toolbar" aria-label="Bills filed per day"></div></div></header>
 <style>
 #bar{padding-block:18px 6px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 #q{grid-column:1/-1}
@@ -81,10 +83,10 @@ const num=b=>+b.id.split(' ')[1],url=b=>`https://app.leg.wa.gov/billsummary/?Bil
 const by={};B.forEach(b=>(by[b.title]??=[]).push(b));
 $('to').innerHTML+=Object.entries(T).sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${k}">${v} (${B.filter(b=>b.topic===k).length})</option>`).join('');
 const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],dt=s=>MO[+s.slice(5,7)-1]+' '+ +s.slice(8);
-const cnt={};B.forEach(b=>cnt[b.filed]=(cnt[b.filed]||0)+1);const days=Object.keys(cnt).sort().slice(-13),top=Math.max(...days.map(d=>cnt[d]));
-$('sum').textContent=`${B.length} bills filed for the 2027 session, which ${new Date()<new Date('2027-01-11T00:00-08:00')?'opens':'opened'} January 11. Tap a day to see what was filed.`;
+const cnt={};B.forEach(b=>cnt[b.filed]=(cnt[b.filed]||0)+1);const days=Object.keys(cnt).sort(),top=Math.max(...days.map(d=>cnt[d]));
+const sum=`${B.length} bills filed for the 2027 session, which ${new Date()<new Date('2027-01-11T00:00-08:00')?'opens':'opened'} January 11. Tap a day to see what was filed`;
 $('upd').textContent=new Date(window.UPDATED).toLocaleString('en-US',{timeZone:'America/Los_Angeles',dateStyle:'long',timeStyle:'short'})+' Pacific';
-$('days').innerHTML=days.map((d,i)=>{const n=cnt[d],m=!i||days[i-1].slice(0,7)!==d.slice(0,7);return `<button data-d="${d}" aria-pressed="false" aria-label="${dt(d)}: ${n} bills">${n}<i style="height:${n/top*66}%"></i><span>${m?MO[+d.slice(5,7)-1]:'&nbsp;'}<br>${+d.slice(8)}</span></button>`}).join('');
+$('days').innerHTML=days.map((d,i)=>{const n=cnt[d],m=!i||days[i-1].slice(0,7)!==d.slice(0,7);return `<button data-d="${d}" aria-pressed="false" aria-label="${dt(d)}: ${n} bills">${n}<i style="--h:${n/top}"></i><span><small${m?' class="m"':''}>${MO[+d.slice(5,7)-1]}</small><br>${+d.slice(8)}</span></button>`}).join('');
 $('pipe').innerHTML=ST.map((s,i)=>`<button data-n="${i+1}" aria-pressed="false"><b>${B.filter(b=>b.stage===i+1).length}</b>${s}</button>`).join('');
 const save=()=>put('wa-view',{stg,f:F.map(i=>$(i).value),day,fav,sig});
 function draw(){
@@ -105,7 +107,17 @@ function draw(){
  document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===day));document.querySelectorAll('#pipe button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===stg));save()}
 const v=get('wa-view');if(v){F.forEach((i,n)=>{if(v.f?.[n]!=null)$(i).value=v.f[n]});day=days.includes(v.day)?v.day:'';fav=!!v.fav;sig=!!v.sig&&nsig>0;stg=v.stg||0}
 F.forEach(i=>$(i).addEventListener('input',draw));
-$('days').onclick=e=>{const b=e.target.closest('button');if(b){day=day===b.dataset.d?'':b.dataset.d;draw()}};
+// The days scroll sideways once they stop fitting. Open on the newest, or on the day a saved view picked.
+const D=$('days'),db=[...D.children];let dw=0;
+const tab=b=>db.forEach(x=>x.tabIndex=x===b?0:-1);
+const place=()=>{if(D.clientWidth===dw)return;dw=D.clientWidth;const b=db[days.indexOf(day)];
+ D.scrollLeft=b?b.offsetLeft-(dw-b.offsetWidth)/2:D.scrollWidth;
+ $('sum').textContent=sum+(D.scrollWidth>dw?`, or scroll the chart back to ${dt(days[0])}.`:'.')};
+tab(db[days.indexOf(day)]||db.at(-1));new ResizeObserver(place).observe(D);
+D.onclick=e=>{const b=e.target.closest('button');if(b){day=day===b.dataset.d?'':b.dataset.d;tab(b);draw()}};
+// One Tab stop for the whole chart; arrow keys, Home and End move between days.
+D.onkeydown=e=>{const i=db.indexOf(e.target),to={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:db.length-1}[e.key];
+ if(i<0||to===undefined||e.altKey||e.ctrlKey||e.metaKey)return;e.preventDefault();if(db[to]){tab(db[to]);db[to].focus()}};
 $('pipe').onclick=e=>{const b=e.target.closest('button');if(b){stg=stg===+b.dataset.n?0:+b.dataset.n;draw()}};
 $('sig').onclick=()=>{sig=!sig;draw()};
 $('fav').onclick=()=>{fav=!fav;draw()};
