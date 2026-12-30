@@ -5,9 +5,31 @@ on:
 permissions:
   contents: read
 jobs:
-  dump:
+  live:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 probe/dump.py
+      - run: time python3 scripts/update.py
+      - run: ls -la history/2027-28 && head -c 300 history/2027-28/*.jsonl && sed -n '2,3p' history/2027-28/*.jsonl && cp site/bills.js /tmp/b1.js
+      - run: python3 scripts/update.py && wc -l history/2027-28/*
+      - run: python3 scripts/review.py --daily && python3 scripts/review.py --daily && ls -la site
+      - name: Same commit commands as the job
+        run: |
+          git add site scripts/facts.json
+          [ ! -d history ] || git add history
+          git status --short
+      - name: A broken record must not stop the update
+        run: |
+          rm -rf history && touch history
+          rm site/bills.js && python3 scripts/update.py && ls -la site/bills.js
+          rm history
+      - name: Pictures
+        run: |
+          mkdir -p /tmp/s && cp -r site /tmp/s/live && cp -r probe/sample /tmp/s/sample
+          cd /tmp/s && python3 -m http.server 8123 >/dev/null 2>&1 & sleep 2
+          for x in "live/review.html 500 900 a" "sample/review.html 500 3200 b" "sample/review.html 1280 3600 c" "live/index.html#how 500 900 d"; do
+            set -- $x
+            google-chrome --headless=new --hide-scrollbars --virtual-time-budget=5000 --window-size=$2,$3 --screenshot=/tmp/s/$4.png "http://localhost:8123/$1" 2>/dev/null
+            base64 -w 4000 /tmp/s/$4.png | sed "s/^/PNG $4 /"
+          done
