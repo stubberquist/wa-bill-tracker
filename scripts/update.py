@@ -4,16 +4,28 @@
 Standard library only. If the service fails or returns far fewer bills than
 before, the script exits with an error and leaves the existing data alone.
 """
-import datetime, json, os, re, sys, urllib.parse, urllib.request
+import concurrent.futures, datetime, json, os, re, sys, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
+
+import score
 
 BASE = "https://wslwebservices.leg.wa.gov/"
 BIENNIUM, SINCE = "2027-28", "2026-12-01"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "site", "bills.js")
 TOPICS = os.path.join(ROOT, "scripts", "topics.json")
-PICKS = os.path.join(ROOT, "scripts", "picks.json")
+NOTES = os.path.join(ROOT, "scripts", "notes.json")
+FACTS = os.path.join(ROOT, "scripts", "facts.json")  # what was learned about each bill, so it is asked for only once
+FEEDS = {  # Washington news feeds that carry whole stories, so bill numbers can be found in them
+    "Washington State Standard": "https://washingtonstatestandard.com/feed/",
+    "OPB": "https://www.opb.org/arc/outboundfeeds/rss/?outputType=xml",
+    "MyNorthwest": "https://mynorthwest.com/feed/",
+    "The Columbian": "https://www.columbian.com/feed/",
+    "Lynnwood Times": "https://lynnwoodtimes.com/feed/",
+    "The Urbanist": "https://www.theurbanist.org/feed/",
+    "Cascade PBS": "https://www.cascadepbs.org/feed",
+}
 KINDS = {"B", "JM", "JR", "CR"}  # bills, joint memorials, joint and concurrent resolutions
 
 # First match wins. Only used for bills that are not in topics.json.
@@ -41,12 +53,14 @@ def local(el, name):
     return ""
 
 
+def fetch(url, timeout=90):
+    req = urllib.request.Request(url, headers={"User-Agent": "wa-bill-tracker (github.com/stubberquist)"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
 def call(path, **params):
-    req = urllib.request.Request(
-        BASE + path + "?" + urllib.parse.urlencode(params),
-        headers={"User-Agent": "wa-bill-tracker (github.com/stubberquist)"})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        return list(ET.fromstring(r.read()))
+    return list(ET.fromstring(fetch(BASE + path + "?" + urllib.parse.urlencode(params))))
 
 
 def stage(origin, status, line, prev=1):
@@ -91,20 +105,28 @@ def topic(text):
     return next((k for k, rx in RULES if re.search(rx, text, re.I)), "N")
 
 
-def reasons(kind, title, governor):
-    """Why a bill counts as significant by itself. Hand-picked bills are in picks.json."""
-    why = []
-    if kind == "JR":  # Washington uses joint resolutions to amend its constitution
-        why.append("Would change the state constitution")
-    if governor:
-        why.append("Requested by the governor")
+def signals(kind, title, record):
+    """Points for what kind of bill it is, from the Legislature's own record."""
+    out = []
     if re.search(r"(biennium|supplemental|operating|capital|transportation)\b.*\bappropriations\b"
                  r"|transportation appropriations for|\b(operating|capital|transportation) budget\.?$", title, re.I):
-        why.append("State budget")
-    return why
+        out.append([15, "Sets a state budget"])
+    if kind == "JR":  # Washington uses joint resolutions to amend its constitution
+        out.append([12, "Would change the state constitution"])
+    if local(record, "RequestedByGovernor") == "true":
+        out.append([8, "Requested by the governor"])
+    elif "true" in (local(record, "RequestedByDepartment"), local(record, "RequestedByOther")):
+        out.append([2, "Requested by a state agency or board"])
+    return out
 
 
-def build(records, members, topics, picks, old, today):
+def doc_name(number, sub, eng):
+    """The Legislature's file name for a version: 1001, 1001-S, 1001-S2.E."""
+    n = lambda v: str(v) if v > 1 else ""
+    return number + (f"-S{n(sub)}" if sub else "") + (f".E{n(eng)}" if eng else "")
+
+
+def build(records, members, topics, notes, old, today):
     party = {local(m, "Id"): local(m, "Party") for m in members}
     found = {}
     for r in records:
@@ -121,7 +143,8 @@ def build(records, members, topics, picks, old, today):
         status, line = local(r, "Status"), local(r, "HistoryLine")
         # Each substitute has its own record; skip those that were replaced or rejected.
         live = not re.search(r"\bsubst\b", status)
-        ver = 1000 * live + int(local(r, "SubstituteVersion") or 0) * 10 + int(local(r, "EngrossedVersion") or 0)
+        sub, eng = int(local(r, "SubstituteVersion") or 0), int(local(r, "EngrossedVersion") or 0)
+        ver = 1000 * live + sub * 10 + eng
         if bid in found and found[bid][0] >= ver:
             continue
         dates = [local(r, "IntroducedDate")[:10], local(r, "ActionDate")[:10]]
@@ -139,18 +162,103 @@ def build(records, members, topics, picks, old, today):
             "stage": n, "note": note(status, line, local(r, "Veto") == "true"),
             "moved": moves[-1][0] if moves else filed, "moves": moves,
             "topic": topics.get(bid) or topic(title + " " + short),
-            "why": reasons(kind, title, local(r, "RequestedByGovernor") == "true"),
-            "pick": picks.get(bid, "")})
+            "doc": doc_name(local(r, "BillNumber"), sub, eng),
+            "signals": signals(kind, title, r),
+            # A note describes the bill as filed, so it goes once the bill is rewritten.
+            "plain": notes.get(bid, "") if not sub and not eng else "",
+            "news": was.get("news", [])})
     bills = [b for _, b in found.values()]
-    # A bill with no hand-set topic or pick takes the one set for its twin in the other chamber.
+    # A bill with no hand-set topic takes the one set for its twin in the other chamber.
     twins = {b["title"]: topics[b["id"]] for b in bills if b["id"] in topics}
-    picked = {b["title"]: b["pick"] for b in bills if b["pick"]}
+    plain = {b["title"]: b["plain"] for b in bills if b["plain"]}
     for b in bills:
-        b["pick"] = b["pick"] or picked.get(b["title"], "")
+        if "-S" not in b["doc"] and ".E" not in b["doc"]:
+            b["plain"] = b["plain"] or plain.get(b["title"], "")
         if b["id"] not in topics:
             b["topic"] = twins.get(b["title"], b["topic"])
     return sorted(bills,
                   key=lambda b: (b["id"].split()[0], int(b["id"].split()[1])))
+
+
+def attempt(what, fn, *args, **kw):
+    """Run one optional lookup. If it fails, say so and carry on; the next run tries again."""
+    try:
+        return fn(*args, **kw)
+    except Exception as e:
+        print(f"Skipped {what}: {e!r}"[:200])
+
+
+def update_facts(bills, facts, members, today):
+    """Look up what the score needs, only for bills that are new or have changed."""
+    known, party = facts.setdefault("bills", {}), {local(m, "Id"): local(m, "Party") for m in members}
+    if facts.get("version") != score.TEXT_VERSION:
+        for f in known.values():
+            f.pop("text", None)
+        facts["version"] = score.TEXT_VERSION
+    docs = {}
+    for d in attempt("the list of bill texts", call, "LegislativeDocumentService.asmx/GetAllDocumentsByClass",
+                     biennium=BIENNIUM, documentClass="Bills") or []:
+        docs[local(d, "Name")] = (local(d, "HtmUrl"), local(d, "HtmLastModifiedDate"))
+
+    def look(b):
+        f = known.setdefault(b["id"], {})
+        url, changed = docs.get(b["doc"], ("", ""))
+        if url and f.get("text") != b["doc"] + " " + changed:
+            url = url.replace("http:", "https:").replace("/Htm/", "/Xml/").replace(".htm", ".xml").replace(" ", "%20")
+            got = attempt(f'text of {b["doc"]}', lambda: score.read_text(fetch(url)))
+            who = attempt(f'sponsors of {b["id"]}', call, "LegislationService.asmx/GetSponsors", biennium=BIENNIUM, billId=b["id"])
+            if got and who is not None:
+                f.update(got, text=b["doc"] + " " + changed, sponsors=len(who),
+                         both={"D", "R"} <= {party.get(local(p, "Id")) for p in who})
+        if b["stage"] >= 4 and f.get("voted") != b["stage"]:
+            votes = attempt(f'votes on {b["id"]}', call, "LegislationService.asmx/GetRollCalls", biennium=BIENNIUM, billNumber=b["id"].split()[1])
+            if votes is not None:
+                f.update(voted=b["stage"], against=closest(votes))
+
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        list(pool.map(look, bills))
+    # Each committee meeting is read once, after it was held.
+    done, day = set(facts.get("meetings", [])), datetime.date.fromisoformat(today)
+    ids = {b["id"].split()[1]: b["id"] for b in bills}
+    for m in attempt("committee meetings", call, "CommitteeMeetingService.asmx/GetCommitteeMeetings",
+                     beginDate=(day - datetime.timedelta(7)).isoformat(), endDate=today) or []:
+        agenda = local(m, "AgendaId")
+        if agenda in done or local(m, "Cancelled") == "true" or local(m, "Date")[:10] >= today:
+            continue
+        items = attempt(f"meeting {agenda}", call, "CommitteeMeetingService.asmx/GetCommitteeMeetingItems", agendaId=agenda)
+        if items is None:
+            continue
+        done.add(agenda)
+        for i in items:
+            bill = ids.get(re.sub(r"\D", "", local(i, "BillId")))
+            if bill and "public" in (local(i, "HearingType") + local(i, "HearingTypeDescription")[:20]).lower():
+                known[bill]["heard"] = True
+    facts["meetings"] = sorted(done)
+
+
+def closest(votes):
+    """The largest share voting no in a final passage vote, from 0 to 1."""
+    shares = [0.0]
+    for v in votes:
+        if re.search(r"final passage", local(v, "Motion"), re.I):
+            yes, no = (int(next((local(c, "Count") for c in v if c.tag.endswith(k)), "") or 0) for k in ("YeaVotes", "NayVotes"))
+            shares.append(no / ((yes + no) or 1))
+    return round(max(shares), 2)
+
+
+def update_news(bills):
+    for outlet, url in FEEDS.items():
+        found = attempt(f"news from {outlet}", lambda: score.find_news(outlet, fetch(url, 30), bills)) or {}
+        for b in bills:
+            seen = {s["url"] for s in b["news"]}
+            b["news"] = sorted(b["news"] + [s for s in found.get(b["id"], []) if s["url"] not in seen], key=lambda s: s["date"])
+
+
+def read_json(path, empty):
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return empty
 
 
 def read_old():
@@ -173,10 +281,19 @@ def main():
             raise
         print("Introduced list unavailable before session:", e)
     members = call("SponsorService.asmx/GetSponsors", biennium=BIENNIUM)
-    bills = build(records, members, json.load(open(TOPICS)), json.load(open(PICKS)),
+    bills = build(records, members, json.load(open(TOPICS)), json.load(open(NOTES)),
                   {b["id"]: b for b in old}, now.date().isoformat())
     if not bills or len(bills) < len(old) * 0.8:
         sys.exit(f"Refusing to replace {len(old)} bills with {len(bills)}")
+    facts = read_json(FACTS, {})
+    update_facts(bills, facts, members, now.date().isoformat())
+    update_news(bills)
+    score.score(bills, facts["bills"])
+    for b in bills:
+        del b["doc"]
+    with open(FACTS, "w", encoding="utf-8") as f:
+        rows = ",\n".join(f"{json.dumps(k)}: {json.dumps(v, sort_keys=True)}" for k, v in sorted(facts["bills"].items()))
+        f.write(f'{{"version": {facts["version"]}, "meetings": {json.dumps(facts["meetings"])}, "bills": {{\n{rows}\n}}}}\n')
     if bills == old:
         print("No changes,", len(bills), "bills")
         return
