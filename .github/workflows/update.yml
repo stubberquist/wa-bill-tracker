@@ -19,9 +19,13 @@ jobs:
         with:
           ref: main # the latest commit, not the one that queued this run
       - run: python3 scripts/update.py
+      - name: Compare early scores with results
+        run: python3 scripts/review.py --daily
+        continue-on-error: true # never hold up the site
       - name: Commit new data
         run: |
-          git add site/bills.js site/rules.js scripts/facts.json
+          git add site scripts/facts.json
+          [ ! -d history ] || git add history
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
