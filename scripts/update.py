@@ -14,6 +14,7 @@ BASE = "https://wslwebservices.leg.wa.gov/"
 BIENNIUM, SINCE = "2027-28", "2026-12-01"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "site", "bills.js")
+RULES_OUT = os.path.join(ROOT, "site", "rules.js")  # the formula the page shows, from the tables in score.py
 TOPICS = os.path.join(ROOT, "scripts", "topics.json")
 NOTES = os.path.join(ROOT, "scripts", "notes.json")
 FACTS = os.path.join(ROOT, "scripts", "facts.json")  # what was learned about each bill, so it is asked for only once
@@ -110,13 +111,13 @@ def signals(kind, title, record):
     out = []
     if re.search(r"(biennium|supplemental|operating|capital|transportation)\b.*\bappropriations\b"
                  r"|transportation appropriations for|\b(operating|capital|transportation) budget\.?$", title, re.I):
-        out.append([15, "Sets a state budget"])
+        out.append(score.SIGNALS["budget"])
     if kind == "JR":  # Washington uses joint resolutions to amend its constitution
-        out.append([12, "Would change the state constitution"])
+        out.append(score.SIGNALS["constitution"])
     if local(record, "RequestedByGovernor") == "true":
-        out.append([8, "Requested by the governor"])
+        out.append(score.SIGNALS["governor"])
     elif "true" in (local(record, "RequestedByDepartment"), local(record, "RequestedByOther")):
-        out.append([2, "Requested by a state agency or board"])
+        out.append(score.SIGNALS["agency"])
     return out
 
 
@@ -294,6 +295,8 @@ def main():
     with open(FACTS, "w", encoding="utf-8") as f:
         rows = ",\n".join(f"{json.dumps(k)}: {json.dumps(v, sort_keys=True)}" for k, v in sorted(facts["bills"].items()))
         f.write(f'{{"version": {facts["version"]}, "meetings": {json.dumps(facts["meetings"])}, "bills": {{\n{rows}\n}}}}\n')
+    with open(RULES_OUT, "w", encoding="utf-8") as f:
+        f.write(f"window.RULES={json.dumps({**score.rules(), 'feeds': list(FEEDS)}, ensure_ascii=False)};\n")
     if bills == old:
         print("No changes,", len(bills), "bills")
         return
