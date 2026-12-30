@@ -8,7 +8,7 @@ import concurrent.futures, datetime, json, os, re, sys, urllib.parse, urllib.req
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
-import score
+import record, score
 
 BASE = "https://wslwebservices.leg.wa.gov/"
 BIENNIUM, SINCE = "2027-28", "2026-12-01"
@@ -163,7 +163,7 @@ def build(records, members, topics, notes, old, today):
             "stage": n, "note": note(status, line, local(r, "Veto") == "true"),
             "moved": moves[-1][0] if moves else filed, "moves": moves,
             "topic": topics.get(bid) or topic(title + " " + short),
-            "doc": doc_name(local(r, "BillNumber"), sub, eng),
+            "doc": doc_name(local(r, "BillNumber"), sub, eng), "status": status,
             "signals": signals(kind, title, r),
             # A note describes the bill as filed, so it goes once the bill is rewritten.
             "plain": notes.get(bid, "") if not sub and not eng else "",
@@ -289,9 +289,12 @@ def main():
     facts = read_json(FACTS, {})
     update_facts(bills, facts, members, now.date().isoformat())
     update_news(bills)
+    signals = attempt("the facts for the session record", record.before, bills)
     score.score(bills, facts["bills"])
+    attempt("the session record", record.save, bills, facts["bills"], signals, FEEDS, now,
+            os.path.join(record.DIR, BIENNIUM))
     for b in bills:
-        del b["doc"]
+        del b["doc"], b["status"]
     with open(FACTS, "w", encoding="utf-8") as f:
         rows = ",\n".join(f"{json.dumps(k)}: {json.dumps(v, sort_keys=True)}" for k, v in sorted(facts["bills"].items()))
         f.write(f'{{"version": {facts["version"]}, "meetings": {json.dumps(facts["meetings"])}, "bills": {{\n{rows}\n}}}}\n')
