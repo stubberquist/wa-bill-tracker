@@ -7,13 +7,32 @@ Four parts, added up:
   Progress  up to 20  hearings, votes and passage
 
 The score never looks at which party leads a bill or whether a change goes up or down, only at its size.
-update.py collects the facts and calls score(). To change the scoring, edit the tables here.
+update.py collects the facts and calls score(). To change the scoring, edit the tables here. The formula shown on
+the site is written from these same tables by rules(), so it follows any change to them.
 """
 import datetime, email.utils, html, math, re
 import xml.etree.ElementTree as ET
 
 TEXT_VERSION = 1  # raise this when read_text() changes, so every bill's text is read again
 MAX = {"Reach": 50, "News": 20, "Support": 10, "Progress": 20}
+
+# Reach: size is per * log10(words / base), rounded. Each repealed section counts as `repeal` words.
+SIZE = {"per": 5, "base": 100, "max": 10, "least": 150, "repeal": 300}
+TINY = 100  # a bill changing fewer words than this counts as a narrow change
+CEREMONY = 2  # all the reach a symbolic bill gets
+FORCE_MAX = 16  # most points for legal force: SIGNALS, EFFECTS and ENDS together
+SIGNALS = {  # from the Legislature's own record; update.py decides which apply
+    "budget": (15, "Sets a state budget"),
+    "constitution": (12, "Would change the state constitution"),
+    "governor": (8, "Requested by the governor"),
+    "agency": (2, "Requested by a state agency or board"),
+}
+NEWS = {"first": 8, "more": 4, "crowd": 5}  # a story naming `crowd` or more bills counts half
+SPONSORS = [(20, 5), (10, 4), (5, 2)]  # (at least this many, points)
+BOTH, TWIN = 2, 3  # sponsors from both parties; a matching bill in the other chamber
+STAGES = {3: (6, "Out of committee"), 4: (10, "Passed one chamber"), 5: (14, "Passed both chambers"), 6: (16, "Became law")}
+HEARD = 3  # a public hearing, until the bill leaves committee
+CLOSE = {"share": 0.35, "points": 4}  # a final vote with at least this share against
 
 # Subjects by how many people they touch. Highest match wins. Each is (points, label, pattern).
 # The pattern is tried on the bill's title; TEXT_SUBJECTS are also looked for in the bill's own changes.
@@ -73,6 +92,7 @@ EFFECTS = [  # (points, label, pattern on the bill's own changes)
     (3, "allows lawsuits", r"civil action|cause of action"),
     (3, "overrides local rules", r"preempts?\b"),
 ]
+ENDS_POINTS, ENDS_LABEL = 5, "Bans, ends, limits or brings back something"
 ENDS = r"\b(prohibit|bann?ing|repeal|reinstat|eliminat|expiring|limiting|requiring washington)"  # in the title
 STOP = set("concerning establishing providing relating washington state requiring regarding creating certain other program programs "
            "their under within through about based which these those including modifying improving expanding increasing addressing "
@@ -116,31 +136,38 @@ def read_text(xml):
 
 
 def reach(bill, facts):
+    """Parts as [points, what, how the points were worked out]."""
     parts, name = [], f'{bill["name"]} | {bill["title"]}'
-    if re.search(CEREMONIAL, name, re.I):
-        return [[2, "Symbolic or ceremonial"]]
-    hits = [(p, l) for p, l, rx in SUBJECTS if re.search(rx, name, re.I)]
-    text = [(p, l) for n, (p, l, _, _) in enumerate(TEXT_SUBJECTS) if n in facts.get("subjects", [])]
+    m = re.search(CEREMONIAL, name, re.I)
+    if m:
+        return [[CEREMONY, "Symbolic or ceremonial", f"all the reach it gets, for “{m[0]}”"]]
+    ends = re.search(ENDS, bill["title"], re.I)
+    hits = [(p, l, f"“{m[0]}” in the title") for p, l, rx in SUBJECTS if (m := re.search(rx, name, re.I))]
+    text = [(p, l, "found in the bill's text") for n, (p, l, _, _) in enumerate(TEXT_SUBJECTS) if n in facts.get("subjects", [])]
     if hits or text:
-        points, label = max(hits + text, key=lambda x: x[0])
+        points, label, how = max(hits + text, key=lambda x: x[0])
         # Ending a tax break or a ban reaches further than adding an exception to one.
-        narrow = re.search(NARROW, name, re.I) and not re.search(ENDS, bill["title"], re.I) and not (text and points == 24)
-        tiny = "words" in facts and facts["words"] < 100 and not facts["repealed"] and not bill["signals"] and not re.search(ENDS, bill["title"], re.I)
+        narrow = not ends and not (text and points == 24) and re.search(NARROW, name, re.I)
+        tiny = "words" in facts and facts["words"] < TINY and not facts["repealed"] and not bill["signals"] and not ends
         if narrow or tiny:
-            parts.append([points // 2, f"Narrow change on {label}"])
+            half = f"“{narrow[0]}”" if narrow else f"under {TINY} words changed"
+            parts.append([points // 2, f"Narrow change on {label}", f"{points} for {how}, halved for {half}"])
         else:
-            parts.append([points, f"Touches {label}"])
-    size = facts.get("words", 0) + 300 * facts.get("repealed", 0)
-    if size >= 150:
-        n = facts["repealed"]
-        does = [f'Changes about {round(facts["words"], -2 if facts["words"] > 250 else -1):,} words of law'] * (facts["words"] >= 50)
+            parts.append([points, f"Touches {label}", how])
+    size = facts.get("words", 0) + SIZE["repeal"] * facts.get("repealed", 0)
+    if size >= SIZE["least"]:
+        w, n = facts["words"], facts["repealed"]
+        does = [f'Changes about {round(w, -2 if w > 250 else -1):,} words of law'] * (w >= 50)
         does += [f'{"r" if does else "R"}epeals {n} section{"s" * (n > 1)}{"" if does else " of law"}'] * (n > 0)
-        parts.append([min(10, round(5 * math.log10(size / 100))), " and ".join(does)])
+        raw = SIZE["per"] * math.log10(size / SIZE["base"])
+        sum_ = f'({w:,} + {n} × {SIZE["repeal"]})' if n else f"{w:,}"
+        parts.append([min(SIZE["max"], round(raw)), " and ".join(does),
+                      f'{SIZE["per"]} × log₁₀({sum_} ÷ {SIZE["base"]}) = {raw:.1f}' + (f', capped at {SIZE["max"]}' if round(raw) > SIZE["max"] else "")])
     force = [[p, l] for p, l in bill["signals"]]
     force += [[EFFECTS[n][0], EFFECTS[n][1].capitalize()] for n in facts.get("effects", [])]
-    if re.search(ENDS, bill["title"], re.I):
-        force.append([5, "Bans, ends, limits or brings back something"])
-    return parts + cap(force, 16)
+    if ends:
+        force.append([ENDS_POINTS, ENDS_LABEL])
+    return parts + cap(force, FORCE_MAX)
 
 
 def cap(parts, limit):
@@ -148,38 +175,60 @@ def cap(parts, limit):
     out, left = [], limit
     for p, label in sorted(parts, key=lambda x: -x[0]):
         if left > 0:
-            out.append([min(p, left), label])
+            out.append([min(p, left), label, "legal force" if p <= left else f"{p}, cut to {left}: legal force stops at {limit}"])
             left -= min(p, left)
     return out
 
 
-def news_points(stories):
-    # A story that lists five or more bills says less about each one, so it counts half.
-    weight = sum(0.5 if s["bills"] >= 5 else 1 for s in stories)
-    return min(20, round(8 * min(weight, 1) + 4 * max(weight - 1, 0)))
+def news_part(stories):
+    # A story that lists many bills says less about each one, so it counts half.
+    if not stories:
+        return []
+    weight = sum(0.5 if s["bills"] >= NEWS["crowd"] else 1 for s in stories)
+    first, more = min(weight, 1), max(weight - 1, 0)
+    raw = NEWS["first"] * first + NEWS["more"] * more
+    how = f'{NEWS["first"]} × {first:g}' + (f' + {NEWS["more"]} × {more:g}' if more else "")
+    if any(s["bills"] >= NEWS["crowd"] for s in stories):
+        how += f'; a story naming {NEWS["crowd"]} or more bills counts half'
+    return [[min(MAX["News"], round(raw)), f'{len(stories)} news stor{"y" if len(stories) == 1 else "ies"}',
+             how + (f', capped at {MAX["News"]}' if raw > MAX["News"] else "")]]
 
 
 def support(facts, twin):
     out, n = [], facts.get("sponsors", 0)
-    if n >= 5:
-        out.append([5 if n >= 20 else 4 if n >= 10 else 2, f"{n} sponsors"])
+    for least, points in SPONSORS:
+        if n >= least:
+            out.append([points, f"{n} sponsors", f"{least} or more"])
+            break
     if facts.get("both"):
-        out.append([2, "Sponsors from both parties"])
+        out.append([BOTH, "Sponsors from both parties", ""])
     if twin:
-        out.append([3, f"Matching bill in the other chamber ({twin})"])
+        out.append([TWIN, f"Matching bill in the other chamber ({twin})", ""])
     return out
 
 
 def progress(bill, facts):
     out = []
-    step = {3: (6, "Out of committee"), 4: (10, "Passed one chamber"), 5: (14, "Passed both chambers"), 6: (16, "Became law")}.get(bill["stage"])
-    if step:
-        out.append(list(step))
+    if bill["stage"] in STAGES:
+        out.append([*STAGES[bill["stage"]], "furthest stage only"])
     elif facts.get("heard"):
-        out.append([3, "Had a public hearing"])
-    if facts.get("against", 0) >= 0.35:
-        out.append([4, "Close floor vote"])
+        out.append([HEARD, "Had a public hearing", ""])
+    if facts.get("against", 0) >= CLOSE["share"]:
+        out.append([CLOSE["points"], "Close floor vote", f'{facts["against"]:.0%} voted no'])
     return out
+
+
+def rules():
+    """Everything the page needs to show the formula."""
+    tiers = {}
+    for p, label, rx in SUBJECTS:
+        tiers.setdefault(p, []).append([label, rx])
+    force = [*SIGNALS.values(), *((p, l.capitalize()) for p, l, _ in EFFECTS), (ENDS_POINTS, ENDS_LABEL)]
+    return {"max": MAX, "size": SIZE, "tiny": TINY, "ceremony": CEREMONY, "forceMax": FORCE_MAX, "news": NEWS, "sponsors": SPONSORS,
+            "both": BOTH, "twin": TWIN, "stages": list(STAGES.values()), "heard": HEARD, "close": CLOSE,
+            "tiers": sorted(tiers.items(), reverse=True), "force": sorted(force, key=lambda x: -x[0]),
+            "text": [[label, rx, least] for _, label, rx, least in TEXT_SUBJECTS],
+            "narrow": NARROW, "ceremonial": CEREMONIAL, "ends": ENDS, "effects": [[l, rx] for _, l, rx in EFFECTS]}
 
 
 def score(bills, facts):
@@ -197,10 +246,10 @@ def score(bills, facts):
             fs["sponsors"] = max(f.get("sponsors", 0), g.get("sponsors", 0))
             fs["both"] = f.get("both") or g.get("both")
         groups = {"Reach": reach(b, f if f.get("words") or not twin else facts.get(twin["id"], {})),
-                  "News": [[news_points(news.values()), f'{len(news)} news stor{"y" if len(news) == 1 else "ies"}']] if news else [],
+                  "News": news_part(list(news.values())),
                   "Support": support(fs, twin and twin["id"]), "Progress": progress(b, f)}
-        b["parts"] = [[k, p, label] for k, v in groups.items() for p, label in v]
-        b["score"] = sum(min(MAX[k], sum(p for p, _ in v)) for k, v in groups.items())
+        b["parts"] = [[k, *part] for k, v in groups.items() for part in v]
+        b["score"] = sum(min(MAX[k], sum(x[0] for x in v)) for k, v in groups.items())
         merged[b["id"]] = sorted(news.values(), key=lambda s: s["date"])
     for b in bills:
         b["news"] = merged[b["id"]]

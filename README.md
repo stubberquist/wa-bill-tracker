@@ -9,6 +9,7 @@ A static site tracking bills in Washington State's 2027-28 Legislature. There is
 - `scripts/update.py`: works out each bill's stage and history from the Legislature's public web services (https://wslwebservices.leg.wa.gov)
 - `scripts/topics.json`: hand-set topics; edit it to correct one. Other bills get a topic from keyword rules in `update.py`
 - `scripts/score.py`: the score from 0 to 100 on each bill, with every rule and its points in tables at the top. Reach, up to 50; news, up to 20; support, up to 10; progress, up to 20
+- `site/rules.js`: the formula shown on the page, written by the job from the tables in `score.py` so the two always match
 - `scripts/facts.json`: what the job has learned about each bill (words changed, sponsors, votes, hearings), so it looks up only new or changed bills. Rewritten by the job
 - `scripts/notes.json`: optional one-line plain descriptions of some bills. They add no points and disappear once a bill is rewritten
 
