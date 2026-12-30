@@ -18,7 +18,7 @@ SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site")
 SETTLE = 7  # a bill's early score is taken this many days after it was filed, or after opening day if that is later
 FEW = 20  # with fewer bills than this, a share says little
 GROUPS = ["Top 5%", "Next 15%", "Next 30%", "Bottom half"]
-RESULTS = [("heard", "Had a hearing"), ("passed", "Passed a chamber"), ("law", "Became law"), ("news", "In the news later")]
+RESULTS = [("news", "Later news"), ("heard", "Had a hearing"), ("passed", "Passed a chamber"), ("law", "Became law")]
 
 
 def day_after(day, n):
@@ -163,7 +163,7 @@ def page(r):
     changed = any(x["early"] != x["again"] for x in r["rows"])  # score.py has been edited since these scores were published
     _, opens, ends, until = SESSIONS[year]
     nice = lambda d: datetime.date.fromisoformat(d).strftime("%B %-d, %Y")
-    out = [f"<h1>How the scores did in {year}</h1>",
+    out = [f"<h1>How the scores {'are doing' if r['last'][:10] <= ends else 'did'} in {year}</h1>",
            f'<p>Compares the score each bill had early on with what happened to it afterward. Recorded through {nice(r["last"][:10])}. '
            f'{len(r["rows"]):,} bills compared' + (f', {r["waiting"]:,} still too new.' if r["waiting"] else ".") + "</p>",
            f"<p>The early score is the one a bill had {SETTLE} days after it was filed, or {SETTLE} days after the session opened if it was filed before. "
@@ -182,9 +182,9 @@ def page(r):
         at = [0, *(round(len(rows) * s) for s in (0.05, 0.2, 0.5)), len(rows)]
         cuts = [ranked[a:b] for a, b in zip(at, at[1:])]
         out.append((f"<h3>{name}</h3>" if changed else "")
-                   + table(["Bills by early score", "Bills", "Scores", *(l for _, l in RESULTS)],
-                           [[g, len(c), f"{value(c[-1])}–{value(c[0])}", *(share(c, k) for k, _ in RESULTS)] for g, c in zip(GROUPS, cuts) if c]
-                           + [["All bills", len(rows), "", *(share(rows, k) for k, _ in RESULTS)]]))
+                   + table(["Bills by early score", "Bills", *(l for _, l in RESULTS)],
+                           [[f"{g}<small>{value(c[-1])} to {value(c[0])} points</small>", len(c), *(share(c, k) for k, _ in RESULTS)] for g, c in zip(GROUPS, cuts) if c]
+                           + [["<b>All bills</b>", len(rows), *(share(rows, k) for k, _ in RESULTS)]]))
     out += ["<h2>Which parts of the score helped?</h2>",
             "<p>Take one bill that got a result and one that didn't. How often did the one that got it have more points early on? "
             "50% is no better than a coin flip, and 100% is always right.</p>"]
@@ -221,17 +221,18 @@ STYLE = """:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1512);--ink:lig
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
 main{max-width:900px;margin:auto;padding:20px max(16px,3vw) 60px}h1{font-size:clamp(28px,5vw,42px);line-height:1.1;margin:12px 0}h2{font-size:22px;margin:36px 0 6px}h3{font-size:16px;margin:18px 0 4px}
 p,li{max-width:72ch}a{color:var(--link)}.x{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-size:13px;line-height:1.3;color:var(--mute);vertical-align:bottom}.n{text-align:right;font-variant-numeric:tabular-nums;padding:7px 0 7px 10px;min-width:62px}td:first-child{min-width:150px}"""
+th{font-size:13px;line-height:1.3;color:var(--mute);vertical-align:bottom}.n{text-align:right;font-variant-numeric:tabular-nums;padding:7px 0 7px 10px;min-width:62px}td:first-child{min-width:150px}td small{display:block;color:var(--mute)}
+@media(max-width:620px){table{font-size:14px}th{font-size:12px}.n{padding-left:6px;min-width:46px}td:first-child{min-width:104px}}"""
 
 
 def write(r, site=SITE):
     text = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>How the scores did in {r["year"]}: Washington bill tracker</title><meta name="built" content="{datetime.date.today().isoformat()}">
+<title>{r["year"]} score review: Washington bill tracker</title><meta name="built" content="{datetime.date.today().isoformat()}">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..800&display=swap"><style>{STYLE}</style></head>
 <body><main><p><a href="./">Back to the bills</a></p>
 {chr(10).join(page(r))}
-<p><a href="review.csv">Every bill as a spreadsheet (CSV)</a></p></main></body></html>
+{'<p><a href="review.csv">Every bill as a spreadsheet (CSV)</a></p>' if r["rows"] else ""}</main></body></html>
 """
     sheet = io.StringIO()
     w = csv.writer(sheet, lineterminator="\n")
